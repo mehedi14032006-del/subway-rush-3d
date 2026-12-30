@@ -109,6 +109,22 @@ export class AudioManager {
     }
   }
 
+  playStep(onMetal = false) {
+    if (this.muted || !this.ctx) return;
+    const base = onMetal ? 165 : 105;
+    this.synthTone(base + Math.random() * 22, 52, 0.045, onMetal ? 'triangle' : 'sine', 0.055);
+  }
+
+  playLand() {
+    if (this.muted || !this.ctx) return;
+    this.synthTone(145, 48, 0.085, 'triangle', 0.11);
+  }
+
+  playNearMiss() {
+    if (this.muted || !this.ctx) return;
+    this.synthTone(520, 980, 0.12, 'sine', 0.12);
+  }
+
   playRoll() {
     if (this.muted) return;
     if (!this.playBuffer('roll', 1.15, 0.42)) {

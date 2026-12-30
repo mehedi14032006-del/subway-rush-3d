@@ -107,6 +107,11 @@ export class PlayerController {
     this.isGrounded = true;
     this.runTime = 0;
     this.stumbleTimer = 0;
+    this.coyoteTimer = 0;
+    this.landingSquash = 0;
+    this.stepAccum = 0;
+    this.justLanded = false;
+    this.stepTriggered = false;
     this.invulnTimer = 0;
 
     this.jetpackMesh = this.buildJetpackRig();
@@ -368,6 +373,7 @@ export class PlayerController {
   revertLaneAndStumble() {
     this.lane = this.prevLane;
     this.laneSwitchTimer = 0;
+    this.invulnTimer = Math.max(this.invulnTimer, 0.78);
     this.stumbleTimer = 7.5;
     this.guardTargetZ = 2.25;
     this.guardZ = Math.min(this.guardZ, 5.2);
@@ -375,10 +381,12 @@ export class PlayerController {
   }
 
   jump(superSneakers = false) {
-    if (!this.isGrounded) return false;
+    if (!this.isGrounded && this.coyoteTimer <= 0) return false;
     this.isRolling = false;
     this.rollTimer = 0;
     this.isGrounded = false;
+    this.coyoteTimer = 0;
+    this.landingSquash = -0.14;
     this.vy = superSneakers ? 20.8 : 15.6;
     this.playAnim('jump', 1.15);
     return true;
@@ -474,17 +482,30 @@ export class PlayerController {
       this.vy -= gravity * dt;
       this.y += this.vy * dt;
 
+      this.justLanded = false;
+      this.stepTriggered = false;
       if (this.y <= this.groundY) {
         this.y = this.groundY;
         this.vy = 0;
+        this.coyoteTimer = 0.11;
         if (!this.isGrounded) {
           this.isGrounded = true;
+          this.justLanded = true;
+          this.landingSquash = 0.22;
+          this.particles.emit(new THREE.Vector3(this.x, this.y + 0.08, 0.2), '#e2e8f0', 6, 2.2, 0.28, -0.5);
           if (!this.isRolling) {
             this.playAnim('run', 1.2 + speed * 0.014);
+          }
+        } else if (!this.isRolling && !boardActive) {
+          this.stepAccum += dt * (2.6 + speed * 0.045);
+          if (this.stepAccum >= 1) {
+            this.stepAccum = 0;
+            this.stepTriggered = true;
           }
         }
       } else {
         this.isGrounded = false;
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       }
 
       if (this.isRolling) {
@@ -496,7 +517,12 @@ export class PlayerController {
           this.playAnim(this.isGrounded ? 'run' : 'jump', 1.3);
         }
       } else {
-        this.visual.scale.y += (1.0 - this.visual.scale.y) * Math.min(1, dt * 18);
+        this.landingSquash += (0 - this.landingSquash) * Math.min(1, dt * 14);
+        const targetSy = 1.0 - this.landingSquash;
+        const targetSxz = 1.0 + this.landingSquash * 0.45;
+        this.visual.scale.y += (targetSy - this.visual.scale.y) * Math.min(1, dt * 20);
+        this.visual.scale.x += (targetSxz - this.visual.scale.x) * Math.min(1, dt * 20);
+        this.visual.scale.z += (targetSxz - this.visual.scale.z) * Math.min(1, dt * 20);
         const runPitch = this.isGrounded ? (boardActive ? 0.05 : 0.1) : -0.14;
         this.visual.rotation.x += (runPitch - this.visual.rotation.x) * Math.min(1, dt * 12);
         if (this.isGrounded) {
@@ -523,7 +549,6 @@ export class PlayerController {
       }
     }
 
-    this.visual.visible = this.invulnTimer <= 0 || Math.floor(this.invulnTimer * 18) % 2 === 0;
     this.root.position.set(this.x, this.y, 0);
 
     this.blobShadow.position.set(this.x, this.groundY + 0.06, 0);
@@ -543,5 +568,7 @@ export class PlayerController {
     this.guardRoot.position.y += (Math.min(this.y, 3.25) - this.guardRoot.position.y) * Math.min(1, dt * 8);
     this.guardRoot.position.z = this.guardZ;
     this.guardRoot.visible = this.guardZ < 11.5 && !jetActive;
+    // Clear visual invulnerability blink during post-stumble / post-revive grace window
+    this.visual.visible = this.invulnTimer <= 0 || Math.floor(this.invulnTimer * 18) % 2 === 0;
   }
 }

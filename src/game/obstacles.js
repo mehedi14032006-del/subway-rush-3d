@@ -20,6 +20,7 @@ export class ObstacleSpawner {
     this.coins = [];
     this.pickups = [];
     this.nextSpawnZ = -48;
+    this._pPos = new THREE.Vector3();
     this.patternIndex = 0;
 
     this.rampMat = applyCurvedShader(new THREE.MeshStandardMaterial({
@@ -421,7 +422,21 @@ export class ObstacleSpawner {
       const zMax = o.z + o.length / 2;
       const zOverlap = pBox.zMax > zMin && pBox.zMin < zMax;
 
-      if (!xOverlap || !zOverlap) continue;
+      if (!xOverlap || !zOverlap) {
+        if (
+          o.type === 'train' &&
+          o.speedBonus > 0 &&
+          !o.nearMissed &&
+          zOverlap &&
+          Math.abs(pBox.x - ox) < 2.25 &&
+          player.y < o.height - 0.5 &&
+          player.laneSwitchTimer > 0
+        ) {
+          o.nearMissed = true;
+          if (callbacks.onNearMiss) callbacks.onNearMiss(o);
+        }
+        continue;
+      }
 
       if (o.type === 'ramp') {
         const prog = THREE.MathUtils.clamp((zMax - 0) / o.length, 0, 1);
@@ -455,7 +470,7 @@ export class ObstacleSpawner {
     player.groundY = dynamicGroundY;
 
     const magActive = powerups.magnet > 0;
-    const pPos = new THREE.Vector3(player.x, player.y + 1.0, 0);
+    const pPos = this._pPos.set(player.x, player.y + 1.0, 0);
 
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const c = this.coins[i];

@@ -4,6 +4,7 @@ import { AudioManager } from './audio.js';
 import { WorldManager } from './world.js';
 import { PlayerController, ParticleBurstSystem, CHARACTERS, HOVERBOARDS } from './player.js';
 import { ObstacleSpawner } from './obstacles.js';
+import { NativeBridge } from './native.js';
 
 const SAVE_KEY = 'subway_rush_3d_save_v2';
 
@@ -35,6 +36,11 @@ export class SubwayRushGame {
   constructor() {
     this.save = this.loadSave();
     this.audio = new AudioManager();
+    this.native = new NativeBridge();
+    this.cameraRoll = 0;
+    this.fpsSamples = 0;
+    this.fpsAccum = 0;
+    this.adaptiveScaled = false;
     this.assets = new AssetManager();
 
     this.state = 'loading'; // loading | title | playing | paused | revive | gameover
@@ -132,6 +138,7 @@ export class SubwayRushGame {
       pauseMissionBar: $('pause-mission-bar'),
       btnResume: $('btn-resume'),
       btnPauseSound: $('btn-pause-sound'),
+      btnPauseHaptics: $('btn-pause-haptics'),
       btnQuit: $('btn-quit'),
       revive: $('revive-screen'),
       reviveTimer: $('revive-timer'),
@@ -168,7 +175,7 @@ export class SubwayRushGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     window.addEventListener('resize', () => {
@@ -191,6 +198,21 @@ export class SubwayRushGame {
     this.spawner = new ObstacleSpawner(this.scene, this.assets);
 
     this.applySavedLoadout();
+    this.native.init(() => {
+      if (!this.dom.drawer.classList.contains('hidden')) {
+        this.closeDrawer();
+        return true;
+      }
+      if (this.state === 'playing') {
+        this.pauseGame();
+        return true;
+      }
+      if (this.state === 'paused') {
+        this.resumeGame();
+        return true;
+      }
+      return false;
+    });
     this.dom.loading.classList.add('hidden');
     this.enterTitle();
 
@@ -211,6 +233,11 @@ export class SubwayRushGame {
     this.dom.titleHigh.textContent = Math.floor(this.save.highScore).toLocaleString();
     this.dom.btnSoundTitle.textContent = this.audio.muted ? '🔇' : '🔊';
     this.dom.btnPauseSound.textContent = this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
+    if (this.dom.btnPauseHaptics) {
+      this.dom.btnPauseHaptics.textContent = this.native.supported
+        ? (this.native.hapticsEnabled ? 'HAPTICS: ON' : 'HAPTICS: OFF')
+        : 'HAPTICS: N/A';
+    }
   }
 
   enterTitle() {
@@ -231,6 +258,7 @@ export class SubwayRushGame {
   startNewRun() {
     this.audio.unlock();
     this.audio.playWhistle();
+    this.native.notify('warning');
     this.audio.startMusic();
 
     this.state = 'playing';
@@ -302,6 +330,7 @@ export class SubwayRushGame {
       this.save.baseMult = Math.min(30, this.save.baseMult + 1);
       this.persist();
       this.audio.playPowerup();
+      this.native.notify('success');
       this.showToast(`🎯 MISSION COMPLETE! x${this.save.baseMult} MULTIPLIER!`);
     }
   }
@@ -332,6 +361,7 @@ export class SubwayRushGame {
       const b = HOVERBOARDS.find((x) => x.id === this.save.selectedBoard) || HOVERBOARDS[0];
       this.particles.emitShockwave(new THREE.Vector3(this.player.x, this.player.y, 0), b.color);
       this.audio.playShockwave();
+      this.native.impact('heavy');
       this.cameraShake = 0.72;
       this.flashScreen('white');
       this.showToast('💥 BOARD SHIELD SAVED YOU!');
@@ -339,6 +369,7 @@ export class SubwayRushGame {
     }
 
     this.audio.playCrash();
+    this.native.notify('error');
     this.audio.stopMusic();
     this.cameraShake = 0.85;
     this.flashScreen('red');
@@ -423,6 +454,11 @@ export class SubwayRushGame {
     this.dom.pauseMissionText.textContent = `${m.label} (${Math.min(Math.floor(this.save.missionProg), m.target)}/${m.target})`;
     this.dom.pauseMissionBar.style.width = `${Math.min(100, (this.save.missionProg / m.target) * 100)}%`;
     this.dom.btnPauseSound.textContent = this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
+    if (this.dom.btnPauseHaptics) {
+      this.dom.btnPauseHaptics.textContent = this.native.supported
+        ? (this.native.hapticsEnabled ? 'HAPTICS: ON' : 'HAPTICS: OFF')
+        : 'HAPTICS: N/A';
+    }
     this.dom.pause.classList.remove('hidden');
   }
 
@@ -604,6 +640,11 @@ export class SubwayRushGame {
     }
   }
 
+  closeDrawer() {
+    this.audio.playClick();
+    this.dom.drawer.classList.add('hidden');
+  }
+
   appendShopRow(container, cfg) {
     const row = document.createElement('div');
     row.className = `shop-item ${cfg.selected ? 'selected' : ''}`;
@@ -625,10 +666,7 @@ export class SubwayRushGame {
     this.dom.btnMissions.addEventListener('click', () => this.openDrawer('missions'));
     this.dom.btnCrew.addEventListener('click', () => this.openDrawer('crew'));
     this.dom.btnShop.addEventListener('click', () => this.openDrawer('shop'));
-    this.dom.btnCloseDrawer.addEventListener('click', () => {
-      this.audio.playClick();
-      this.dom.drawer.classList.add('hidden');
-    });
+    this.dom.btnCloseDrawer.addEventListener('click', () => this.closeDrawer());
 
     const toggleAudio = () => {
       this.audio.unlock();
@@ -637,6 +675,14 @@ export class SubwayRushGame {
     };
     this.dom.btnSoundTitle.addEventListener('click', toggleAudio);
     this.dom.btnPauseSound.addEventListener('click', toggleAudio);
+    if (this.dom.btnPauseHaptics) {
+      this.dom.btnPauseHaptics.addEventListener('click', () => {
+        if (!this.native.supported) return;
+        const on = this.native.toggleHaptics();
+        this.dom.btnPauseHaptics.textContent = on ? 'HAPTICS: ON' : 'HAPTICS: OFF';
+        this.audio.playClick();
+      });
+    }
 
     this.dom.btnPause.addEventListener('click', () => this.pauseGame());
     this.dom.btnResume.addEventListener('click', () => this.resumeGame());
@@ -661,9 +707,9 @@ export class SubwayRushGame {
     const triggerDir = (action) => {
       if (this.state !== 'playing') return;
       if (action === 'left') {
-        if (this.player.switchLane(-1)) this.audio.playSwipe();
+        if (this.player.switchLane(-1)) { this.audio.playSwipe(); this.native.impact('light'); }
       } else if (action === 'right') {
-        if (this.player.switchLane(1)) this.audio.playSwipe();
+        if (this.player.switchLane(1)) { this.audio.playSwipe(); this.native.impact('light'); }
       } else if (action === 'up') {
         const superS = this.powerups.sneakers > 0;
         if (this.player.jump(superS)) {
@@ -765,6 +811,9 @@ export class SubwayRushGame {
     this.camera.updateProjectionMatrix();
 
     this.camera.lookAt(this.player.x * 0.42, this.player.y + (jetActive ? 1.5 : 2.1), -12);
+    const targetRoll = (this.camera.position.x - desiredX) * 0.028;
+    this.cameraRoll += (targetRoll - this.cameraRoll) * Math.min(1, dt * 10);
+    this.camera.rotation.z += this.cameraRoll;
   }
 
   loop(now) {
@@ -814,6 +863,7 @@ export class SubwayRushGame {
           this.runCoins++;
           this.score += 10 * this.getActiveMultiplier();
           this.audio.playCoin();
+          this.native.coinTick();
           this.particles.emit(pos, '#ffd43b', 5, 3.2, 0.28, 2.5);
           this.recordMission('coins', 1);
         },
@@ -836,10 +886,34 @@ export class SubwayRushGame {
           this.recordMission('pickups', 1);
         },
         onStumble: () => this.handleStumble(),
+        onNearMiss: () => {
+          const bonus = 50 * this.getActiveMultiplier();
+          this.score += bonus;
+          this.audio.playNearMiss();
+          this.native.impact('medium');
+          this.showToast(`⚡ CLOSE CALL! +${bonus}`);
+        },
         onCrash: () => this.handleCrash()
       });
 
       this.player.update(dt, 'playing', effectiveSpeed, this.powerups);
+      if (this.player.justLanded) {
+        this.audio.playLand();
+        this.native.impact('light');
+      } else if (this.player.stepTriggered) {
+        this.audio.playStep(this.player.groundY > 1.0);
+      }
+      if (!this.adaptiveScaled && dt > 0.001) {
+        this.fpsAccum += 1 / dt;
+        this.fpsSamples += 1;
+        if (this.fpsSamples >= 180) {
+          const avgFps = this.fpsAccum / this.fpsSamples;
+          if (avgFps < 45) {
+            this.renderer.setPixelRatio(Math.min(1.25, window.devicePixelRatio || 1));
+          }
+          this.adaptiveScaled = true;
+        }
+      }
       this.particles.update(dt);
       this.updateHUD();
     } else if (this.state === 'title') {

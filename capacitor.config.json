@@ -4,8 +4,8 @@
   "webDir": "dist",
   "bundledWebRuntime": false,
   "android": {
-    "backgroundColor": "#1e90ff",
-    "allowMixedContent": true
+    "backgroundColor": "#0c6cf2",
+    "allowMixedContent": false
   },
   "plugins": {
     "SplashScreen": {

@@ -64,7 +64,7 @@ export class WorldManager {
     this.scene.add(this.sky);
 
     // Distance fog matching warm bright horizon
-    this.scene.fog = new THREE.Fog('#87d8ff', 72, 168);
+    this.scene.fog = new THREE.Fog('#7dd3fc', 68, 174);
 
     // Warm daylight Hemisphere + Crisp Directional Sun with soft shadows
     const hemi = new THREE.HemisphereLight('#d4f1ff', '#8c7a6b', 1.15);
@@ -73,7 +73,12 @@ export class WorldManager {
     const sun = new THREE.DirectionalLight('#fff8e6', 2.05);
     sun.position.set(16, 30, 14);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    const shadowRes = (typeof window !== 'undefined' && (window.devicePixelRatio || 1) >= 2) ? 2048 : 1024;
+    sun.shadow.mapSize.set(shadowRes, shadowRes);
+    // Warm rim light behind-left to give characters and trains crisp silhouette depth
+    const rim = new THREE.DirectionalLight('#bae6fd', 0.65);
+    rim.position.set(-14, 12, -18);
+    this.scene.add(rim);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 75;
     sun.shadow.camera.left = -18;
